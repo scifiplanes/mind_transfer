@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+# local tooling and working copies
+.claude/
+.dashboard/
+dev/index.*.html
+# the After Effects edit: used only by the local debug overlay and parity harness, kept out of the public repo
+assets/reference.mp4

@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>CLONE // MIND TRANSFER</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<style>
+  /* tokens — shared with keeper_initiation */
+  :root{
+    --bg:#000; --ivory:#f1e8d0; --ivory-dim:#d8c9a6; --keeper:#d2502a; --line:#241e16;
+    --mono:'Disket Mono', ui-monospace, monospace;
+    --flavour:'Frontier Exclave', var(--mono);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html,body{ height:100%; background:var(--bg); overflow:hidden; }
+  body{ font-family:var(--mono); color:var(--ivory); user-select:none; -webkit-user-select:none; cursor:crosshair; }
+
+  #gl{ position:fixed; inset:0; width:100vw; height:100vh; display:block; z-index:1; }
+
+  /* reference edit overlay (debug) — sized by height so it shares the field's H-units */
+  #refv{ position:fixed; top:0; left:50%; height:100vh; width:auto; transform:translateX(-50%);
+         z-index:2; pointer-events:none; opacity:0; display:none; }
+  #refv.over{ display:block; }
+  #refv.diff{ display:block; opacity:1 !important; mix-blend-mode:difference; }
+  #refv.pip { display:block; opacity:1 !important; top:auto; bottom:16px; left:16px; transform:none;
+              height:auto; width:28vw; border:1px solid var(--keeper); }
+  #reflabel{ position:fixed; left:18px; bottom:calc(16px + 28vw * 9 / 16 + 6px); z-index:3; display:none;
+             font-size:10px; letter-spacing:.3em; color:var(--keeper); }
+
+  /* start gate */
+  #gate{ position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center;
+         justify-content:center; gap:22px; background:#000; transition:opacity .6s; }
+  #gate.gone{ opacity:0; pointer-events:none; }
+  #gate .ex{ font-family:var(--flavour); color:var(--keeper); font-size:22px; letter-spacing:.12em; opacity:.85; }
+  .btn{ cursor:pointer; background:none; border:1px solid var(--keeper); color:var(--keeper);
+        font-family:var(--mono); letter-spacing:.42em; font-size:12px; padding:12px 22px 12px 26px; }
+  .btn:hover{ background:var(--keeper); color:#000; }
+  #gate .hint{ color:var(--ivory-dim); opacity:.45; font-size:10px; letter-spacing:.25em; }
+
+  /* hook screen — after the white-out (opacity driven by the timeline) */
+  #hook{ position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center;
+         justify-content:center; gap:16px; opacity:0; pointer-events:none; text-align:center; }
+  #hook.live{ pointer-events:auto; }
+  #hook .hk-ex{ font-family:var(--flavour); color:var(--keeper); font-size:clamp(20px,3vw,30px); letter-spacing:.14em; }
+  #hook .hk-l1{ color:var(--ivory); letter-spacing:.5em; font-size:clamp(15px,2.4vw,22px); }
+  #hook .hk-l2{ color:var(--ivory-dim); opacity:.55; letter-spacing:.3em; font-size:11px; margin-bottom:18px; }
+
+  /* debug / review panel — modelled on keeper_initiation #dbgmenu */
+  #dbg{ position:fixed; top:0; right:0; bottom:0; width:340px; max-width:92vw; z-index:30; overflow-y:auto;
+        background:rgba(8,6,4,.94); border-left:1px solid var(--keeper); font-size:11px; color:var(--ivory-dim);
+        padding:14px 14px 60px; transform:translateX(100%); transition:transform .25s; }
+  #dbg.open{ transform:none; }
+  #dbg h4{ color:var(--keeper); letter-spacing:.25em; font-size:10px; margin:18px 0 9px; font-weight:400;
+           border-bottom:1px solid var(--line); padding-bottom:5px; }
+  #dbg h4:first-child{ margin-top:0; }
+  .row{ display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .row label{ flex:1; letter-spacing:.06em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row input[type=range]{ flex:1.3; accent-color:var(--keeper); min-width:0; }
+  .row .val{ width:58px; text-align:right; color:var(--ivory); font-size:10px; }
+  .seg{ display:flex; gap:4px; flex-wrap:wrap; margin:6px 0; }
+  .sb{ cursor:pointer; border:1px solid var(--line); color:var(--ivory-dim); background:none; font-family:var(--mono);
+       font-size:10px; letter-spacing:.12em; padding:5px 8px; }
+  .sb:hover{ border-color:var(--keeper); color:var(--keeper); }
+  .sb.on{ border-color:var(--keeper); background:var(--keeper); color:#000; }
+  #time{ color:var(--ivory); font-size:18px; letter-spacing:.08em; }
+  #beat{ color:var(--keeper); letter-spacing:.2em; font-size:10px; }
+  #scrubwrap{ position:relative; margin:10px 0 14px; }
+  #scrub{ width:100%; accent-color:var(--keeper); }
+  .tick{ position:absolute; top:20px; width:1px; height:6px; background:var(--keeper); opacity:.7; }
+  .tick span{ position:absolute; top:7px; left:-2px; font-size:8px; color:var(--ivory-dim); opacity:.6;
+              transform:rotate(45deg); transform-origin:0 0; white-space:nowrap; }
+  #stats{ color:var(--ivory-dim); opacity:.7; font-size:10px; line-height:1.6; }
+  #dbgtab{ position:fixed; right:12px; bottom:12px; z-index:29; cursor:pointer; font-size:10px; letter-spacing:.3em;
+           color:var(--ivory-dim); opacity:.35; border:1px solid var(--line); padding:6px 9px; background:#000; }
+  #dbgtab:hover{ opacity:1; color:var(--keeper); border-color:var(--keeper); }
+  #err{ position:fixed; inset:0; z-index:50; display:none; padding:40px; white-space:pre-wrap; color:var(--keeper);
+        background:#000; font-size:11px; overflow:auto; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<!-- the reference edit is only fetched when the debug overlay is switched on (it is 13 MB) -->
+<video id="refv" data-src="assets/reference.mp4" muted playsinline preload="none"></video>
+<div id="reflabel">REFERENCE EDIT</div>
+<!-- audio slot: drop the mix at assets/clone_bootup_audio.(m4a|mp3|wav) and the timeline follows it -->
+<audio id="snd" preload="auto">
+  <source src="assets/clone_bootup_audio.m4a" type="audio/mp4">
+  <source src="assets/clone_bootup_audio.mp3" type="audio/mpeg">
+  <source src="assets/clone_bootup_audio.wav" type="audio/wav">
+</audio>
+
+<div id="hook">
+  <div class="hk-ex">awake</div>
+  <div class="hk-l1">TRANSFER COMPLETE</div>
+  <div class="hk-l2">// next screen hooks in here</div>
+  <button class="btn" id="replay">REPLAY</button>
+</div>
+
+<div id="gate">
+  <div class="ex">transfer</div>
+  <button class="btn" id="begin">BEGIN TRANSFER</button>
+  <div class="hint">SPACE PAUSE · L LOOK · D DEBUG</div>
+</div>
+
+<div id="dbgtab">DEBUG</div>
+<div id="dbg"></div>
+<div id="err"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+ *  CLONE BOOT-UP // MIND TRANSFER — real-time rebuild of
+ *  videos/clone bootup/clone_bootup_edit (10.625 s)
+ *
+ *  Everything on screen is a pure function of the timeline t, so scrub /
+ *  replay are exact. The glow tracks are fitted to the edit (dev/compare.js).
+ *  Timing lives in TRACKS — that table is the one place to retime beats.
+ * ===================================================================== */
+
+const VIDEO_END = 10.625;      // length of the AE edit
+const END_T     = 13.0;        // + white hold, fade to black, hook screen
+
+/* ---- TIMELINE -------------------------------------------------------- *
+ * name: [[t, value, ease?], ...]  ease applies to the segment ending at
+ * that key: 's' smoothstep (default) · 'l' linear · 'i' ease-in · 'o' ease-out */
+// keys measured off the edit: sampled as a monotone cubic through the points, so rates change smoothly
+const L = a => { const k = a.map(q => [q[0], q[1], 'l']); k.smooth = true; return k; };
+const TRACKS = {
+  // (Keys are kept monotone where the edit is: the sampler flattens at every local dip, and each flat reads
+  //  as a small pause in the build.)
+  // --- glow model, fitted to the edit's radial brightness (pre-tonemap units; see dev/compare.js → CMP.fit2)
+  //   c(r) = bg·shape(r) + halo·exp(-(r/haloR)²) + seed·g/(r+g) + core·exp(-(r/coreR)^coreP)
+  bg:       L([[1.0,0],[1.25,.003],[1.5,.005],[2.0,.0073],[2.5,.011],[3.0,.013],[3.5,.0158],[4.0,.0198],[4.5,.0215],[5.0,.028],[5.5,.038],
+               [6.0,.045],[7.0,.061],[8.0,.081],[9.0,.102],[9.75,.122],[9.875,.16],[10.0,.24],[10.083,.30],
+               [10.125,.33],[10.167,.5],[10.208,.62],[10.25,2.2],[10.292,6]]),
+  bgTint:   L([[4.25,0],[4.5,.1],[5,.35],[6,.59],[7,.76],[8,.89],[9,.98]]),     // deep red → warm grey
+  bgWhite:  L([[10.12,0],[10.3,1]]),
+  vg:       L([[3.5,.8],[4.25,.5],[5,.35],[6,.12],[7,0],[8,-.28]]),             // centre lift early, edge lift late
+  aperture: [[1.1,0],[1.5,.004],[2.4,.004],[3.0,0]],
+  apR:      [[1.1,.40],[3.0,.46,'l']],
+  halo:     L([[2.6,0],[3.0,.03],[3.5,.039],[3.75,.048],[4.0,.057],[4.5,.066],[4.75,.105],[5,.156],[5.25,.206],[5.5,.235],[6,.25],[6.5,.275],[7,.29],
+               [7.5,.30],[8,.31],[8.25,.33],[8.5,.375],[8.75,.5],[9,.68],[9.25,.94],[9.5,1.15],[9.75,1.5],
+               [9.875,1.98],[10,2.44],[10.2,4]]),
+  haloWarm: L([[7.5,0],[8.5,.5],[9.25,1],[10.0,1],[10.2,0]]),
+  haloR:    L([[2.6,.08],[3.0,.09],[3.5,.12],[4.0,.16],[4.5,.22],[5,.215],[5.25,.215],[7,.23],[7.5,.265],[8,.295],[8.5,.31],[9,.315],[9.5,.32],[10,.32]]),
+  seed:     L([[2.5,0],[3.0,.2],[3.25,.3],[3.5,.57],[4,.9],[4.25,1.24],[4.5,1.7],[4.75,2.15],[5,2.5],[5.5,3.24],
+               [6,4.7],[6.5,5.0],[7,5.8],[7.25,8.5],[7.5,10.5],[7.75,12],[8.25,13],[8.5,16],[8.75,18],[9.0,20],[9.25,30]]),
+  core:     L([[8.6,0],[8.75,.6],[9,1.5],[9.25,4],[9.5,5.5],[9.75,6.5],[10,7],[10.1,8]]),
+  coreR:    L([[8.75,.06],[9,.075],[9.25,.112],[9.5,.144],[9.75,.168],[10,.18],[10.1,.188]]),
+  coreP:    L([[9,1],[9.25,1.6],[9.5,2],[10.0,2.6]]),
+  // --- particles: a form-constant web that stays put and grows, plus sparse bright dust
+  pAlpha:   [[1.3,0],[2.0,.30],[3.0,1]],                 // first dust
+  reveal:   L([[1.9,0],[2.0,.003],[2.5,.014],[2.75,.024],[3.25,.045],[3.75,.08],[4.0,.11],[4.5,.2],[4.75,.3],
+               [5.0,.5],[5.3,.8],[5.6,1.05]]),           // fraction of the field that has faded in
+  defocus:  L([[3.3,1],[3.75,.75],[4.25,.5],[4.75,.28],[5.25,.1],[5.75,0]]),   // bokeh blobs pull into focus
+  grow:     L([[1.3,.55],[3.0,.61],[4.6,.665],[5.25,.675],[7.0,.71],[8.0,.78],[8.5,.84],[9.0,.95],[9.5,1.12],[10.0,1.38],[10.5,1.75]]),   // web scale
+  // rotation of the whole field, degrees per second (clockwise); RP.spin scales it, negative reverses it
+  // (points sliding out along the arms make them appear to turn the other way by 4–12°/s; this is set to
+  //  overcome that, so the net turn is clockwise throughout)
+  spin:     L([[1.3,4],[3.0,13],[5.0,24],[6.5,32],[8.0,44],[9.5,66],[10.5,95]]),
+  // outward streaming: one long ease-in — barely moving at first, rushing by the flash
+  // (3–6 s is set to the rate the web's own points move outward along their arms, so the two keep pace)
+  dustFlow: L([[1.3,.01],[3.0,.04],[4.0,.10],[5.0,.14],[6.0,.16],[8.0,.3],[9.0,.5],[10.0,1.0],[10.5,1.4]]),   // ln(radius) per second
+  webFlow:  L([[1.9,0],[3.2,18],[4.2,45],[5.0,65],[6.5,95],[8.0,160],[9.0,240],[9.8,360]]),      // formula points per second
+  psize:    L([[6.0,1],[7.5,1.5],[8.5,2.3],[9.5,3]]),
+  webB:     L([[3.0,1.0],[5.5,1.15],[7.5,.9],[8.5,.95],[9.0,1.1]]),
+  pBright:  [[1.3,.6],[4.0,1.0],[5.2,1.3],[9.85,1.3],[10.1,0]],
+  soft:     L([[8.2,1],[9.0,.7],[9.7,.4]]),               // how far the web's outer boundary is feathered
+  turb:     L([[4.2,0],[5.5,.08],[6.5,.2],[7.5,.38],[8.5,.7],[9.2,1.5],[9.8,2.8],[10.3,3.6]]),    // roughening of the web: creeps in, then builds
+  grain:    L([[4.2,0],[4.5,.35],[5.0,.8],[5.5,1],[7.0,1],[8.5,1.3],[10.0,1.3],[10.2,.4]]),
+  streaks:  [[5.8,0],[6.5,.6],[8.0,1],[8.2,1],[8.9,0]],    // gone before the rush: they drift too slowly to belong in it
+  exposure: [[0,1]],
+  mosh:     L([[9.9,0],[10.0,.1],[10.083,.25],[10.125,.45],[10.167,.72],[10.208,.92],[10.25,1],[10.4,1],[10.625,0]]),
+  white:    [[10.25,0],[10.33,1]],
+  whiteOver:[[10.2,0],[10.3,.9],[10.4,1]],   // white laid over the datamosh, so the smears fade out
+  black:    [[10.925,0],[12.125,1]],
+  hook:     [[12.2,0],[13.0,1]],
+};
+const BEATS = [[0.25,'sparks'],[1.25,'aperture'],[2.75,'cluster'],[3.5,'form constant'],[4.75,'halo'],
+  [6.0,'streaks'],[8.25,'turbulence'],[9.0,'overexpose'],[9.75,'datamosh'],[10.15,'white'],
+  [10.625,'edit end'],[12.2,'hook']];
+// opening sparks — positions in H-units (y up), lifted from the edit
+const SPARK_R = 0.0006;      // spark radius in H-units (about a pixel at 1080p)
+const SPARKS = [
+  { x: 0.00, y: 0.00, t0:0.20, t1:0.70, i:1.00 },
+  { x: 0.00, y: 0.01, t0:0.68, t1:0.95, i:0.35 },
+  { x:-0.25, y: 0.12, t0:0.90, t1:1.45, i:0.90 },
+  { x: 0.21, y:-0.10, t0:1.40, t1:1.95, i:0.90 },
+];
+
+const EASE = { s:x=>x*x*(3-2*x), l:x=>x, i:x=>x*x, o:x=>1-(1-x)*(1-x) };
+function slope(k, i){            // monotone (PCHIP-style) tangent at key i
+  if(i<=0 || i>=k.length-1) return 0;
+  const d0=(k[i][1]-k[i-1][1])/(k[i][0]-k[i-1][0]), d1=(k[i+1][1]-k[i][1])/(k[i+1][0]-k[i][0]);
+  return d0*d1<=0 ? 0 : 2*d0*d1/(d0+d1);
+}
+function track(name, t){
+  const k = TRACKS[name];
+  if(t <= k[0][0]) return k[0][1];
+  for(let i=1;i<k.length;i++){
+    if(t <= k[i][0]){
+      const a=k[i-1], b=k[i], h=b[0]-a[0], f=(t-a[0])/h;
+      if(k.smooth){ const f2=f*f, f3=f2*f;
+        return (2*f3-3*f2+1)*a[1] + (f3-2*f2+f)*h*slope(k,i-1) + (-2*f3+3*f2)*b[1] + (f3-f2)*h*slope(k,i); }
+      return a[1] + (b[1]-a[1]) * EASE[b[2]||'s'](f);
+    }
+  }
+  return k[k.length-1][1];
+}
+// running integral of a rate track (for flows whose speed changes over the sequence)
+// The edit's push-in is not perfectly steady: it swells gently about once a second (times measured off the
+// edit) on top of one long acceleration. SWELL sets the depth; 0 = one smooth acceleration with no dips
+// (the swell made the flow ease off between surges, which read as small pauses).
+const SURGES = [3.2, 4.3, 5.25, 6.45, 7.3, 7.9, 8.5, 9.0], SWELL = 0;
+// Each run is seeded so it plays slightly differently: which points are where, the web's orientation and
+// tightness, the swell timing, the opening sparks, the dust and the flash's shafts. The beats, brightness
+// curves and timing never change. Seed 0 is the canonical take (used by the parity harness and ?seed=0).
+let SEED=0; const RND={ rot:0, osc:1, delta:1, sur:SURGES.map(()=>0), spk:[0,0,0,0,0,0,0,0] };
+function surge(t){
+  let p=0; for(let i=0;i<SURGES.length;i++){ const d=(t-SURGES[i]-RND.sur[i])/0.3; p+=Math.exp(-d*d); }
+  return 1+SWELL*(p-0.5)*(1-0.7*clamp((t-6.5)/2.5,0,1));
+}
+// The early build breathes slightly (a little faster near 3.0 s and 3.5 s) instead of fading in dead even.
+// The edit's field swells quickly around 3 s as the pattern arrives. BURST is how much extra scale that adds
+// (a smooth S-curve centred on BURST_T, about BURST_W seconds either side) on top of the steady growth.
+const BURST = 0.07, BURST_T = 3.1, BURST_W = 0.42;
+const BREATH = 0;      // 0 = even fade; ~0.3 = a slight hold-and-climb like the edit's
+function stepTime(t){
+  const e=clamp((t-2.3)/0.3,0,1)*(1-clamp((t-3.9)/0.4,0,1));
+  return t+e*BREATH*0.5/(2*Math.PI)*Math.sin(2*Math.PI*(t-3.0)/0.5);
+}
+const STEPPED = new Set(['bg','halo','seed']);
+function reseed(v){
+  SEED=(v>>>0)%10000; let a=Math.imul(SEED,2654435761)>>>0;
+  const r=()=>{ a=a+0x6D2B79F5|0; let q=Math.imul(a^a>>>15,1|a); q=q+Math.imul(q^q>>>7,61|q)^q; return ((q^q>>>14)>>>0)/4294967296; };
+  const on=SEED!==0;
+  RND.rot=on?r():0; RND.osc=on?0.9+0.2*r():1; RND.delta=on?0.8+0.4*r():1;
+  RND.sur=SURGES.map(()=>on?(r()-0.5)*0.3:0); RND.spk=RND.spk.map(()=>on?(r()-0.5)*0.08:0);
+  for(const k in CUM) delete CUM[k];
+}
+const CUM = {};
+function cum(name, t){
+  let c=CUM[name];
+  if(!c){ c=CUM[name]=new Float32Array(Math.ceil(END_T*120)+2); let a=0; for(let i=1;i<c.length;i++){ const u=(i-0.5)/120; a+=track(name,u)*surge(u)/120; c[i]=a; } }
+  const x=clamp(t,0,END_T)*120, i=Math.floor(x); return c[i]+(c[Math.min(i+1,c.length-1)]-c[i])*(x-i);
+}
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+
+/* ---- PARAMETERS (live-tweakable in the debug panel) ------------------- */
+// form constant — keeper_initiation applyFormula(), one dot per point:
+//   r = n^exp/(n+k) · Rs · (1 + wobAmt·sin(wobC·n·osc))     θ = n·(1/arms + δ)
+//  · arms    — how many arms the points fall on
+//  · delta0  — δ, the extra turn per point: how far each arm sweeps round as it goes out
+//  · exp, k  — with exp = 1 the radius n/(n+k) saturates, so the arms pile up into one clean outer ring
+//  · wobAmt  — radial wobble; raise it and each arm folds into lobes (osc sets how many)
+//  · mirror  — share of points wound the opposite way (0 = a single family of arms)
+//  · inner, mid — how much of the radius the first two stages cover (rings at inner and inner+mid of the full
+//              radius; 0 and 0 = one ring only). Points up to n1 form the star and inner ring, n1..n2 the
+//              middle ring, the rest the outer ring; k1, k2 and k set how quickly each stage saturates
+const FP = { exp:1.0, k:250, wobC:0.1, wobAmt:0.07, rmult:24.0, arms:6, delta0:0.0003, mirror:0.35, inner:0.30, mid:0.32, k1:50, k2:120, n1:300, n2:900,
+             timeScale:0.0000095, osc:0.10, oscRate:0.002, NF:2600, start:3.3 };
+const RP = { count:9000, size:2.0, blob:3.2, spin:1.0, dustTurb:0.5, tears:false, bloom:0.35, threshold:0.9, grain:1.0, exposure:1.0,
+             mosh:1.0, block:8, renderScale:1.0 };
+const DP = { n:4, levels:2, strength:0.7, pix:1, mode:'duo' };
+// Look A's own dither: a subtle colour-preserving ordered dither laid over the whole picture.
+// amount 0 = off · levels = steps per channel · pix = dither pixel size in CSS px
+// algo: which threshold pattern — see DA_ALGOS · cell = screen period for the halftone/line patterns (in dither pixels)
+// animate = reshuffle the pattern `fps` times a second (noise reshuffles; the grid and screen patterns shift)
+const DA_ALGOS = [['bayer4','BAYER 4'],['bayer8','BAYER 8'],['ign','GRADIENT NOISE'],['white','WHITE NOISE'],
+                  ['halftone','HALFTONE'],['lines','LINES'],['cross','CROSSHATCH']];
+const DA = { on:true, amount:0.67, levels:18, strength:1.26, pix:2, algo:'white', cell:4, animate:true, fps:24 };
+const UI = { look:'A', split:0.5, ref:'off', refOpacity:0.5 };
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(reduced) RP.count = 5000;
+
+/* ---- GL SETUP -------------------------------------------------------- */
+const cv = document.getElementById('gl');
+const gl = cv.getContext('webgl2', { antialias:false, alpha:false, premultipliedAlpha:false, preserveDrawingBuffer:true });
+function fail(msg){ const e=document.getElementById('err'); e.style.display='block'; e.textContent=msg; throw new Error(msg); }
+if(!gl) fail('WebGL2 is not available in this browser.');
+const hdrOK = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
+gl.getExtension('OES_texture_float_linear');
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+
+function compile(type, src){
+  const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))
+    fail('Shader error:\n'+gl.getShaderInfoLog(s)+'\n'+src.split('\n').map((l,i)=>(i+1)+': '+l).join('\n'));
+  return s;
+}
+function program(vs, fs){
+  const p=gl.createProgram();
+  gl.attachShader(p,compile(gl.VERTEX_SHADER,vs)); gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) fail('Link error:\n'+gl.getProgramInfoLog(p));
+  const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+  for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name.replace(/\[0\]$/,'')]={ l:gl.getUniformLocation(p,a.name), t:a.type }; }
+  return { p, u };
+}
+let texUnit=0;
+function use(P, U){
+  gl.useProgram(P.p); texUnit=0;
+  for(const k in U){
+    const e=P.u[k]; if(!e) continue; const v=U[k];
+    switch(e.t){
+      case gl.FLOAT: gl.uniform1f(e.l,v); break;
+      case gl.FLOAT_VEC2: gl.uniform2fv(e.l,v); break;
+      case gl.FLOAT_VEC3: gl.uniform3fv(e.l,v); break;
+      case gl.FLOAT_VEC4: gl.uniform4fv(e.l,v); break;
+      case gl.INT: case gl.BOOL: gl.uniform1i(e.l,v); break;
+      case gl.SAMPLER_2D: gl.activeTexture(gl.TEXTURE0+texUnit); gl.bindTexture(gl.TEXTURE_2D,v); gl.uniform1i(e.l,texUnit++); break;
+    }
+  }
+}
+function makeRT(w,h,hdr){
+  const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  if(hdr && hdrOK) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);
+  else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const fbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  return { tex, fbo, w, h };
+}
+function freeRT(r){ if(!r) return; gl.deleteTexture(r.tex); gl.deleteFramebuffer(r.fbo); }
+function bind(rt){ gl.bindFramebuffer(gl.FRAMEBUFFER, rt?rt.fbo:null); gl.viewport(0,0, rt?rt.w:cv.width, rt?rt.h:cv.height); }
+
+/* ---- SHADERS ---------------------------------------------------------- */
+const COMMON = `#version 300 es
+precision highp float; precision highp int;
+uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
+float hf(uint x){ return float(pcg(x)>>8)*(1.0/16777216.0); }
+float h2(vec2 p){ return hf(uint(int(p.x)+32768)*65599u ^ uint(int(p.y)+32768)*2654435761u); }
+`;
+const FS_TRI = `#version 300 es
+out vec2 vUv;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }`;
+
+// point field — a FORM CONSTANT web (bokeh → sharp, growing) plus sparse wide dust
+const PT_VS = COMMON + `
+uniform float uT,uAspect,uResY,uSize,uCount,uNF,uArms,uDelta,uMirror,uOsc,uWobC,uWobAmt,uExp,uK,uRs;
+uniform float uPAlpha,uBright,uReveal,uDefocus,uGrow,uSoft,uTurb,uDustFlow,uWebFlow,uEps,uSizeK,uWebB,uSeed,uRot,uBlob,uSpin,uInner,uMid,uK1,uK2,uN1,uN2,uDustTurb;
+out float vA; out vec3 vCol; out float vDef;
+vec3 permute(vec3 x){ return mod(((x*34.0)+1.0)*x,289.0); }
+float snoise(vec2 v){
+  const vec4 C=vec4(0.211324865405187,0.366025403784439,-0.577350269189626,0.024390243902439);
+  vec2 i=floor(v+dot(v,C.yy)); vec2 x0=v-i+dot(i,C.xx);
+  vec2 i1=(x0.x>x0.y)?vec2(1.0,0.0):vec2(0.0,1.0);
+  vec4 x12=x0.xyxy+C.xxzz; x12.xy-=i1; i=mod(i,289.0);
+  vec3 p=permute(permute(i.y+vec3(0.0,i1.y,1.0))+i.x+vec3(0.0,i1.x,1.0));
+  vec3 m=max(0.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.0); m=m*m; m=m*m;
+  vec3 x=2.0*fract(p*C.www)-1.0; vec3 h=abs(x)-0.5; vec3 ox=floor(x+0.5); vec3 a0=x-ox;
+  m*=1.79284291400159-0.85373472095314*(a0*a0+h*h);
+  vec3 g; g.x=a0.x*x0.x+h.x*x0.y; g.yz=a0.yz*x12.xz+h.yz*x12.yw; return 130.0*dot(m,g);
+}
+vec2 curl(vec2 q){ const float e=0.02;
+  return vec2(snoise(q+vec2(0.0,e))-snoise(q-vec2(0.0,e)), -(snoise(q+vec2(e,0.0))-snoise(q-vec2(e,0.0))))/(2.0*e); }
+float stag(float v,float s){ return smoothstep(0.0,1.0,clamp((v-s*0.5)/0.5,0.0,1.0)); }
+void main(){
+  uint I=uint(gl_VertexID), J=I+uint(uSeed)*9973u;        // J: per-take identity; I keeps the formula index
+  float h1=hf(J*8u+1u),h2=hf(J*8u+2u),h3=hf(J*8u+3u),h4=hf(J*8u+4u),h5=hf(J*8u+5u),h6=hf(J*8u+6u),h7=hf(J*8u+7u);
+  const float TAU=6.2831853;
+  bool dust=h4<0.11;
+
+  // dust: not a separate layer but the web's own continuation. Each dust point starts on an arm at the outer
+  // ring and streams outward from there, its angle loosening from the arm's into randomness as it goes, so
+  // the pattern trails off into the field: ordered at the core, disordered at the edge.
+  float du=fract(h1+uDustFlow/2.3);
+  float rd; vec2 dpos;
+  // FORM CONSTANT — keeper_initiation applyFormula() on the GPU, one dot per formula point:
+  //   r = n^exp/(n+k) · Rs · (1 + wobAmt·sin(wobC·n·osc))     θ = n·(1/arms + δ)
+  // With exp = 1 the radius saturates, so the arms pile up into one outer ring. uMirror (0 by default) winds
+  // a share of the points the other way; uWobAmt (small by default) folds the arms into lobes.
+  float nf=float(I)*(uNF/uCount); float n=floor(nf)+1.0, cpy=fract(nf)*max(uCount/uNF,1.0);
+  if(dust) n=floor(mix(0.6,1.0,h5)*uNF);                 // dust is anchored where the arms meet the outer ring
+  bool mir=h2<uMirror;
+  // points stream outward along their own arm: the radial index nr advances and wraps, the arm (n) is kept
+  float nr=dust?n:mod(n-1.0+uWebFlow,uNF)+1.0;
+  float wob=sin(uWobC*nr*uOsc+(mir?2.1:0.0));
+  // Staged radius, as in the edit: the points run out in three stages, each one saturating into a ring.
+  // Stage 1 is the star of spokes ending in the inner ring; stage 2 leaves it for the middle ring; stage 3
+  // sweeps out to the outer ring. uInner/uMid are the ring radii' shares; both 0 gives the plain spiral.
+  float st=step(0.001,uInner+uMid);
+  float m2=max(nr-uN1*st,0.0), m3=max(nr-uN2*st,0.0), w3=1.0-uInner-uMid;
+  float sat=uInner*nr/(nr+uK1)+uMid*m2/(m2+uK2)+w3*pow(max(m3,0.001),uExp)/(m3+uK);
+  // how fast the radius is still growing here: where it stalls the points pile up, so dim them to match
+  float dsdn=uInner*uK1/((nr+uK1)*(nr+uK1))+uMid*uK2/((m2+uK2)*(m2+uK2))*step(0.5,m2)+w3*uK/((m3+uK)*(m3+uK))*step(0.5,m3);
+  float rr=sat*uRs*(1.0+uWobAmt*wob)*(1.0+(h5-0.5)*0.05);
+  float fr=fract(mod(n,uArms)/uArms+(mir?-1.0:1.0)*uDelta*nr-n*cpy*0.0000064+uSpin+uRot);
+  // The outer boundary is feathered: outer points scatter outward at exactly the dust's rate and take on its
+  // look, so the web hands over to the field round it instead of sitting on top of it as a separate layer.
+  float edge=dust?0.0:smoothstep(0.32,0.9,nr/uNF)*uSoft;
+  float scf=fract(h1+uDustFlow/1.25), sc=scf;
+  float outK=edge*sc;
+  rr*=mix(1.0,0.88*exp(scf*1.25),edge);
+  float ang=fr*TAU;
+  rd=rr*uGrow*exp(du*2.3);
+  float ad=ang+(h2-0.5)*TAU*smoothstep(0.0,0.7,du)+(mir?-1.0:1.0)*du*1.2;   // keeps the arm's curl a while, then scatters
+  dpos=vec2(cos(ad),sin(ad))*rd+(vec2(h6,h7)-0.5)*0.012;
+  vec2 form=vec2(cos(ang),sin(ang))*rr*uGrow+(vec2(h6,h7)-0.5)*(0.004+0.012*uDefocus+0.02*edge*sc);
+  vec2 pos=dust?dpos:form;
+
+  // late turbulence roughens the web (and, by a share, the dust) along a curl-noise field
+  float tb=dust?uTurb*uDustTurb:(h6>0.7?0.0:uTurb);        // the dust takes a share, so both churn together
+  if(tb>0.001){ for(int k=0;k<4;k++) pos+=curl(pos*22.0+vec2(uT*0.35,-uT*0.25))*0.001*tb; }
+
+  // points fade in a few at a time; while defocused they are big dim bokeh discs
+  float rev=dust?uReveal+uPAlpha*0.04:uReveal;
+  float vis=clamp((rev-h3)/(0.25*rev+0.002),0.0,1.0);
+  // (the outer ring is where the formula's radius saturates, so most points land there: thin it)
+  if(!dust) vis*=clamp(dsdn*2500.0,0.6,1.0)*smoothstep(0.004,0.015,rr*uGrow)*(1.0-smoothstep(0.93,1.0,nr/uNF))*(1.0-0.6*edge*smoothstep(0.15,1.0,sc))*mix(1.0,smoothstep(0.0,0.06,scf)*(1.0-smoothstep(0.85,1.0,scf)),edge);
+  else vis*=smoothstep(0.0,0.1,du)*(1.0-smoothstep(0.96,1.0,du));
+  float dz=uDefocus*(0.7+0.6*h6);
+  float baseA=dust?(0.6+0.6*h5):mix((0.45+0.6*h5)*uWebB,0.6+0.6*h5,outK);
+  vA=vis*uBright*baseA*1.4/(1.0+0.41*uBlob*dz);
+  vDef=clamp(dz,0.0,1.0);
+  vCol=mix(vec3(1.0,0.97,0.88),vec3(1.0,0.94,0.82),h2);
+  float sz=uResY/1080.0*(uSize*(dust?mix(1.0,uSizeK,0.6)*(0.8+0.7*h6)*(0.65+0.9*du)*(h6>0.9?1.4:1.0)*mix(0.6,1.0,smoothstep(0.08,0.35,rd))
+                                  :mix(mix(1.0,uSizeK,0.6)*0.6*(0.8+0.4*h6),mix(1.0,uSizeK,0.6)*(0.8+0.7*h6)*0.75,outK))+uBlob*dz);
+  gl_PointSize=max(sz,1.0);
+  gl_Position=vec4(pos.x*2.0/uAspect,pos.y*2.0,0.0,1.0);
+}`;
+const PT_FS = `#version 300 es
+precision highp float; in float vA; in vec3 vCol; in float vDef; out vec4 o;
+void main(){ vec2 d=gl_PointCoord*2.0-1.0; float q=dot(d,d); if(q>1.0) discard;
+  o=vec4(vCol*mix(exp(-q*3.0),(1.0-smoothstep(0.45,1.0,q))*0.8,vDef)*vA,1.0); }`;
+
+// near-camera dust: soft motion-blurred ovals — scattered singles + two flocks (upper-left 7.2 s, left edge 8.1 s)
+const ST_VS = COMMON + `
+uniform float uT,uAspect,uResY,uStreaks,uSeed;
+out vec2 vQ; out float vA;
+void main(){
+  uint s=uint(gl_InstanceID);
+  vec2 corner=vec2[6](vec2(0,-1),vec2(1,-1),vec2(1,1),vec2(0,-1),vec2(1,1),vec2(0,1))[gl_VertexID];
+  uint q=s+uint(uSeed)*131u;
+  float a=hf(q*16u+1u),b=hf(q*16u+2u),c=hf(q*16u+3u),d=hf(q*16u+4u),e=hf(q*16u+5u),f=hf(q*16u+6u),g=hf(q*16u+7u),k=hf(q*16u+8u);
+  float birth,life,speed,len; vec2 p0,dir;
+  if(s<16u){            // flock 1 — upper left, drifting up-left
+    birth=7.15+a*0.35; life=1.0+b*0.4; dir=normalize(vec2(-0.9,0.45)); speed=0.07; len=0.007+0.005*g;
+    p0=vec2(-0.66,0.22)+vec2(c-0.5,d-0.5)*vec2(0.16,0.10);
+  } else if(s<30u){     // flock 2 — left edge, drifting right
+    birth=8.05+a*0.35; life=0.9+b*0.4; dir=normalize(vec2(-1.0,0.2)); speed=0.06; len=0.007+0.005*g;
+    p0=vec2(-0.80,0.12)+vec2(c-0.5,d-0.5)*vec2(0.14,0.16);
+  } else {              // scattered singles
+    if(k>uStreaks){ gl_Position=vec4(2.0,2.0,2.0,1.0); vA=0.0; vQ=vec2(0); return; }
+    birth=5.8+a*4.4; life=0.4+b*0.8;
+    p0=vec2((c-0.5)*uAspect,(d-0.5));
+    dir=normalize(p0+vec2(e-0.5,f-0.5)*0.3+1e-3);       // near-camera dust sliding outward
+    speed=0.03+0.10*g; len=0.005+0.007*a;
+  }
+  float age=uT-birth;
+  if(age<0.0||age>life){ gl_Position=vec4(2.0,2.0,2.0,1.0); vA=0.0; vQ=vec2(0); return; }
+  vec2 ctr=p0+dir*speed*age*(1.0+0.5*age);          // they pick up speed as they go
+  vec2 perp=vec2(-dir.y,dir.x)*max(len*0.55,2.2/uResY);
+  vec2 pos=ctr+dir*len*(corner.x-0.5)+perp*corner.y*0.5;
+  vQ=vec2(corner.x*2.0-1.0,corner.y);
+  vA=pow(sin(3.14159*age/life),0.6)*(s<30u?1.9:1.3)*min(uStreaks*1.6,1.0);
+  gl_Position=vec4(pos.x*2.0/uAspect,pos.y*2.0,0.0,1.0);
+}`;
+const ST_FS = `#version 300 es
+precision highp float; in vec2 vQ; in float vA; out vec4 o;
+void main(){ float q=dot(vQ,vQ); o=vec4(vec3(1.0,0.95,0.85)*smoothstep(1.0,0.15,q)*vA,1.0); }`;
+
+// bloom — dual-filter down / up chain
+const DOWN_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uHp; uniform float uThresh; uniform int uFirst;
+vec3 pre(vec3 c){ if(uFirst==0) return c; float l=max(c.r,max(c.g,c.b)); float k=clamp((l-uThresh*0.5)/(uThresh+1e-4),0.0,1.0); return c*k*k; }
+void main(){
+  vec3 s=pre(texture(uSrc,vUv).rgb)*4.0;
+  s+=pre(texture(uSrc,vUv-uHp).rgb); s+=pre(texture(uSrc,vUv+uHp).rgb);
+  s+=pre(texture(uSrc,vUv+vec2(uHp.x,-uHp.y)).rgb); s+=pre(texture(uSrc,vUv-vec2(uHp.x,-uHp.y)).rgb);
+  o=vec4(s/8.0,1.0);
+}`;
+const UP_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uHp;
+void main(){
+  vec3 s=texture(uSrc,vUv+vec2(-uHp.x*2.0,0.0)).rgb+texture(uSrc,vUv+vec2(uHp.x*2.0,0.0)).rgb
+        +texture(uSrc,vUv+vec2(0.0,uHp.y*2.0)).rgb+texture(uSrc,vUv+vec2(0.0,-uHp.y*2.0)).rgb
+        +(texture(uSrc,vUv+vec2(-uHp.x,uHp.y)).rgb+texture(uSrc,vUv+vec2(uHp.x,uHp.y)).rgb
+         +texture(uSrc,vUv+vec2(uHp.x,-uHp.y)).rgb+texture(uSrc,vUv+vec2(-uHp.x,-uHp.y)).rgb)*2.0;
+  o=vec4(s/12.0,1.0);
+}`;
+
+// LOOK A — video match: analytic glow field (fitted to the edit) + particles + bloom, tone curve, grain, white-out
+const COMP_FS = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uScene,uBloom; uniform float uBloomAmt,uExposure,uGrain,uWhite,uT,uAspect; uniform vec2 uRes;
+uniform float uBg,uTint,uBgWhite,uVg,uAperture,uApR,uHalo,uHaloR,uHaloWarm,uSeed,uCore,uCoreR,uCoreP;
+uniform vec4 uSparks[4];
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+void main(){
+  vec2 p=(vUv-0.5)*vec2(uAspect,1.0); float r=length(p);
+  vec3 tint=mix(mix(vec3(2.03,0.57,0.53),vec3(1.24,0.93,0.72),uTint),vec3(1.0),uBgWhite);
+  vec3 c=tint*(uBg*max(1.0+uVg*(1.0-r*r/0.72),0.0)+uAperture*smoothstep(uApR+0.06,uApR-0.06,r));
+  for(int i=0;i<4;i++){ vec4 s=uSparks[i]; float d=length(p-s.xy);
+    c+=vec3(1.0,0.96,0.88)*s.z*(exp(-pow(d/s.w,2.0))+0.06*exp(-pow(d/(s.w*5.0),2.0))); }
+  // halo: neutral ivory inside; late in the edit its outer skirt turns keeper-orange
+  c+=mix(mix(vec3(1.0,1.0,0.82),vec3(1.18,0.95,0.62),uHaloWarm),vec3(1.4,0.93,0.3),uHaloWarm*smoothstep(0.22,0.58,r))*uHalo*exp(-pow(r/uHaloR,2.0));
+  c+=mix(vec3(1.0,1.0,0.90),vec3(1.12,0.98,0.76),uHaloWarm)*uSeed*0.0026/(r+0.0026)*exp(-pow(r/0.155,2.0));
+  c+=mix(vec3(1.15,0.97,0.70),vec3(1.0),smoothstep(1.2,2.0,uCoreP))*uCore*exp(-pow(r/uCoreR,uCoreP));
+  c+=texture(uScene,vUv).rgb+texture(uBloom,vUv).rgb*uBloomAmt;
+  c*=uExposure;
+  c=1.0-exp(-c*1.2);
+  // grain: soft clumps (~0.003 H and ~0.009 H), reseeded at the edit's 24 fps
+  float fr=floor(uT*24.0); vec2 gp=gl_FragCoord.xy/uRes.y;
+  float g=(vn(gp/0.0032+vec2(fr*17.3,fr*9.1))-0.5)*0.85+(vn(gp/0.009+vec2(fr*5.7,fr*13.9)+9.0)-0.5)*0.3;
+  float l=dot(c,vec3(0.299,0.587,0.114));
+  c+=g*uGrain*(0.064+0.034*l)*(1.0-smoothstep(0.55,1.0,l))*vec3(1.0,0.97,0.92);
+  c=mix(c,vec3(1.0),uWhite);
+  o=vec4(clamp(c,0.0,1.0),1.0);
+}`;
+
+// end flash — the white disc bleeds outward into broad light shafts (a radial smear of the frame),
+// broken up by smoke and by stair-stepped macroblock patches like the edit's datamosh, until all is white
+const MOSH_FS = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uCur; uniform float uMosh,uT,uBlock,uSeed,uTears; uniform vec2 uRes;
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float a=0.5,v=0.0; for(int i=0;i<4;i++){ v+=a*vn(p); p=p*2.03+17.0; a*=0.5; } return v/0.9375; }
+void main(){
+  vec3 cur=texture(uCur,vUv).rgb;
+  if(uMosh<=0.001){ o=vec4(cur,1.0); return; }
+  float bs=uBlock*2.0, k=floor(uT*24.0)*0.5+uSeed*0.731;
+  vec2 bid=floor(gl_FragCoord.xy/bs), bc=(bid+0.5)*bs/uRes;
+  vec2 fc0=(vUv-0.5)*vec2(uRes.x/uRes.y,1.0);
+  // a few clumps of blocks, mostly toward the frame edge, are evaluated once per block → small torn patches
+  float clump=vn(bid*0.06+vec2(k*0.37,k*0.21))*0.7+vn(bid*0.27+vec2(9.0,k*0.5))*0.3;
+  float blk=step(0.74-0.14*smoothstep(0.35,0.8,length(fc0)),clump)*step(0.2,uMosh)*step(0.5,uTears);          // off by default: the blocks read as pixelation
+  vec2 pp=mix(vUv,bc,blk);
+  vec2 fromC=(pp-0.5)*vec2(uRes.x/uRes.y,1.0); float rad=length(fromC); vec2 dir=fromC/(rad+1e-4);
+  // broad shafts (noise sampled round the unit circle, so it wraps) plus plumes above and below the disc
+  float ray=vn(dir*1.1+vec2(40.0+k*0.07,43.0))*0.6+vn(dir*2.6+vec2(57.0,50.0+k*0.19))*0.4;
+  ray=smoothstep(0.3,0.8,ray+0.1*blk)+2.4*pow(abs(dir.y),5.0)*smoothstep(0.8,0.2,rad);
+  // smoke: warped fbm, stretched along the radius
+  vec2 q=fromC*2.0+dir*1.6+vec2(50.0+k*0.05,57.0);
+  q+=(vec2(fbm(q+3.1),fbm(q+11.7))-0.5)*1.5;
+  float smoke=fbm(q);
+  vec3 acc=vec3(0.0); float j=h2(gl_FragCoord.xy+vec2(k*3.0,k))*0.6;
+  for(int i=0;i<14;i++) acc+=texture(uCur,mix(pp,vec2(0.5),(float(i)+j)/14.0*0.9)).rgb;
+  acc/=14.0;
+  float edge=smoothstep(0.18,0.42,rad);
+  vec3 shaft=clamp(acc*vec3(1.0,0.96,0.86)*(0.35+1.3*ray)*(0.2+1.9*smoke*smoke)*uMosh*edge,0.0,1.0);
+  // the smoke also shades the field itself, so it billows instead of lifting evenly
+  cur*=mix(1.0,0.72+0.62*smoke,min(uMosh*1.5,1.0)*edge);
+  o=vec4(1.0-(1.0-clamp(cur,0.0,1.0))*(1.0-shaft),1.0);
+}`;
+
+// present — LOOK A / LOOK B (keeper ordered dither, port of ditherID) / split, then fade to black
+const PRESENT_FS = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uRes; uniform int uLook; uniform float uSplit,uBlack,uWhiteOver;
+uniform float uPix,uLevels,uStrength,uBayerN; uniform int uDuo;
+uniform float uAAmt,uAPix,uALevels,uAStrength,uACell,uAFrame; uniform int uAAlgo;
+float bayer2(vec2 a){ a=floor(a); return fract(dot(a,vec2(0.5,a.y*0.75))); }
+float bayer4(vec2 a){ return bayer2(0.5*a)*0.25+bayer2(a); }
+float bayer8(vec2 a){ return bayer4(0.5*a)*0.25+bayer2(a); }
+vec3 dither(vec2 fc){
+  vec2 px=floor(fc/uPix);
+  vec3 c=texture(uSrc,(px*uPix+uPix*0.5)/uRes).rgb;
+  const vec3 IVORY=vec3(241.0,232.0,208.0)/255.0, RED=vec3(210.0,80.0,42.0)/255.0;
+  bool reddish=uDuo==1 && c.r>0.2 && c.r>c.g*1.5 && c.r>c.b*1.5;
+  float lum=reddish?c.r:dot(c,vec3(0.299,0.587,0.114));
+  float t=(uBayerN>6.0?bayer8(px):bayer4(px))+0.5/(uBayerN*uBayerN);
+  float lv=max(2.0,uLevels), span=1.0/(lv-1.0);
+  float v=clamp(lum+(t-0.5)*uStrength*span,0.0,1.0);
+  return (reddish?RED:IVORY)*(floor(v/span+0.5)*span);
+}
+// Look A's threshold patterns, all returning 0..1 for a dither pixel
+float thresholdA(vec2 px){
+  if(uAAlgo!=2 && uAAlgo!=3) px+=floor(vec2(h2(vec2(uAFrame,3.0)),h2(vec2(uAFrame,7.0)))*8.0)*step(0.5,uAFrame);   // shift the grid each step
+  if(uAAlgo==0) return bayer4(px)+0.5/16.0;
+  if(uAAlgo==1) return bayer8(px)+0.5/64.0;
+  if(uAAlgo==2){ vec2 q=px+uAFrame*5.588; return fract(52.9829189*fract(dot(q,vec2(0.06711056,0.00583715)))); }   // interleaved gradient noise
+  if(uAAlgo==3) return h2(px+vec2(uAFrame*37.0,uAFrame*91.0));                                                   // white noise
+  vec2 r=vec2(px.x+px.y,px.x-px.y)*0.7071/uACell;                                                              // 45° screen
+  if(uAAlgo==4) return clamp(length(fract(r)-0.5)*1.4142,0.0,0.999);                                             // clustered dots
+  if(uAAlgo==5) return abs(fract(px.y/uACell)-0.5)*2.0;                                                          // horizontal lines
+  return clamp(min(abs(fract(r.x)-0.5),abs(fract(r.y)-0.5))*4.0,0.0,0.999);                                     // crosshatch
+}
+// Look A: quantise each channel against the threshold pattern (keeps the picture's colour), then blend it in
+vec3 lookA(vec2 fc){
+  vec3 c=texture(uSrc,vUv).rgb;
+  if(uAAmt<=0.001) return c;
+  vec2 px=floor(fc/uAPix);
+  vec3 q=texture(uSrc,(px*uAPix+uAPix*0.5)/uRes).rgb;
+  float t=thresholdA(px);
+  float span=1.0/(max(2.0,uALevels)-1.0);
+  q=floor(clamp(q+(t-0.5)*uAStrength*span,0.0,1.0)/span+0.5)*span;
+  return mix(c,q,uAAmt);
+}
+void main(){
+  vec2 fc=gl_FragCoord.xy; vec3 c;
+  if(uLook==0) c=lookA(fc);
+  else if(uLook==1) c=dither(fc);
+  else { c=vUv.x<uSplit?lookA(fc):dither(fc); if(abs(vUv.x-uSplit)*uRes.x<1.0) c=vec3(0.82,0.31,0.16); }
+  c=mix(c,vec3(1.0),uWhiteOver);
+  o=vec4(c*(1.0-uBlack),1.0);
+}`;
+
+const PR = {
+  pt:program(PT_VS,PT_FS), st:program(ST_VS,ST_FS),
+  down:program(FS_TRI,DOWN_FS), up:program(FS_TRI,UP_FS), comp:program(FS_TRI,COMP_FS),
+  mosh:program(FS_TRI,MOSH_FS), present:program(FS_TRI,PRESENT_FS),
+};
+
+/* ---- TARGETS / RESIZE ------------------------------------------------- */
+let W=1,H=1,DPR=1, RT={};
+const MIPS=6;
+function resize(){
+  DPR=Math.min(devicePixelRatio||1,2);
+  let w=Math.floor(innerWidth*DPR*RP.renderScale), h=Math.floor(innerHeight*DPR*RP.renderScale);
+  if(h>1600){ w=Math.floor(w*1600/h); h=1600; }
+  W=Math.max(2,w); H=Math.max(2,h); cv.width=W; cv.height=H;
+  for(const k in RT){ if(Array.isArray(RT[k])) RT[k].forEach(freeRT); else freeRT(RT[k]); }
+  RT.scene=makeRT(W,H,true); RT.comp=makeRT(W,H,false);
+  RT.mosh=makeRT(W,H,false);
+  RT.mips=[]; let mw=W,mh=H;
+  for(let i=0;i<MIPS;i++){ mw=Math.max(1,mw>>1); mh=Math.max(1,mh>>1); RT.mips.push(makeRT(mw,mh,true)); }
+}
+addEventListener('resize', resize);
+
+/* ---- CLOCK / MEDIA ---------------------------------------------------- */
+const audio=document.getElementById('snd'), refv=document.getElementById('refv');
+let audioOK=false;
+for(const ev of ['loadeddata','canplay','playing']) audio.addEventListener(ev,()=>{ audioOK=true; updStats(); });
+// the reference edit is not deployed: if it fails to load, switch the overlay off and say so in the panel
+let refMissing=false;
+refv.addEventListener('error',()=>{ if(!refv.getAttribute('src')) return; refMissing=true; if(UI.ref!=='off') setRef('off'); else buildPanel(); });
+const clock={ t:0, playing:false, speed:1, last:performance.now() };
+let lastAudioT=-1;
+function syncMedia(force){
+  const inEdit=clock.t<VIDEO_END-0.02, go=clock.playing&&inEdit;
+  if(audioOK){
+    audio.playbackRate=clock.speed;
+    const inFile=clock.t<(audio.duration||Infinity)-0.05;
+    // audio runs past the edit end so its decay tail isn't clipped
+    if(clock.playing&&inFile){ if(force||Math.abs(audio.currentTime-clock.t)>0.15) audio.currentTime=clock.t; if(audio.paused) audio.play().catch(()=>{}); }
+    else if(!audio.paused) audio.pause();
+  }
+  if(UI.ref!=='off'){
+    refv.playbackRate=clock.speed;
+    const target=Math.min(clock.t,VIDEO_END-0.02);
+    if(go){ if(force||Math.abs(refv.currentTime-clock.t)>0.12) refv.currentTime=clock.t; if(refv.paused) refv.play().catch(()=>{}); }
+    else { if(!refv.paused) refv.pause(); if(!refv.seeking && Math.abs(refv.currentTime-target)>0.02) refv.currentTime=target; }
+  } else if(!refv.paused) refv.pause();
+}
+function play(){ if(clock.t>=END_T-0.001) clock.t=0;
+  // Start the audio straight from the click or key press. Browsers (Safari, iOS) refuse a play() that comes
+  // later from the render loop, and on a slow connection the file may not have loaded yet.
+  if(!audioOK && clock.t<12){ try{ audio.currentTime=clock.t; }catch(e){} audio.play().catch(()=>{}); }
+  clock.playing=true; clock.last=performance.now(); syncMedia(true); updTransport(); }
+function pause(){ clock.playing=false; syncMedia(true); updTransport(); }
+function seek(t){
+  clock.t=clamp(t,0,END_T); syncMedia(true);
+}
+function tickClock(now){
+  if(clock.playing){
+    clock.t+=(now-clock.last)/1000*clock.speed;
+    const at=audio.currentTime;
+    if(audioOK && !audio.paused && !audio.ended && at!==lastAudioT){
+      // Audio is master, but its clock only updates in coarse steps, so chasing it hard makes the picture
+      // stutter. Run on the display clock and lean toward the audio very gently; snap only if far out.
+      const d=at-clock.t; clock.t = Math.abs(d)>0.25 ? at : clock.t+d*0.02;
+    }
+    lastAudioT=at;
+    if(clock.t>=END_T){ clock.t=END_T; clock.playing=false; updTransport(); }
+    syncMedia(false);
+  }
+  clock.last=now;
+}
+
+/* ---- FRAME ------------------------------------------------------------ */
+const sparkBuf=new Float32Array(16);
+let frameTimes=[], autoScaled=false, lastFrame=performance.now(), fps=0;
+function frame(now){
+  tickClock(now);
+  const dt=now-lastFrame; lastFrame=now; fps=fps*0.92+(1000/Math.max(dt,1))*0.08;
+  if(!clock.playing && UI.ref!=='off') syncMedia(false);
+  render(clock.t);
+  perfGuard(dt);
+  updHUD();
+  requestAnimationFrame(frame);
+}
+function render(t){
+  const asp=W/H, unitMin=Math.min(asp,1);
+  const ts=stepTime(t), T={}; for(const k in TRACKS) T[k]=track(k,STEPPED.has(k)?ts:t);
+  T.grow*=(1+BURST*0.5*(1+Math.tanh((t-BURST_T)/BURST_W)))/(1+BURST);
+
+  // ---- arm wind: δ turns per point, tightening very slowly once the pattern is in (eased from rest)
+  const x0=Math.max(0,t-FP.start), xs=x0*x0/(x0+1.5);
+  const dlt=FP.delta0*RND.delta+xs*FP.timeScale;
+
+  for(let i=0;i<4;i++){ const s=SPARKS[i], f=(t-s.t0)/(s.t1-s.t0);
+    sparkBuf.set([s.x+(i?RND.spk[i*2]:0),s.y+(i?RND.spk[i*2+1]:0),(f>0&&f<1)?s.i*Math.pow(Math.sin(Math.PI*f),0.7)*2.2:0,SPARK_R],i*4); }
+
+  // 1 · scene (HDR): particles and streaks only — the glow field is analytic, in the composite
+  bind(RT.scene); gl.disable(gl.BLEND); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  use(PR.pt,{ uT:t,uAspect:asp,uResY:H,uSize:RP.size,uCount:RP.count|0,uNF:FP.NF,uArms:FP.arms|0,uDelta:dlt,uMirror:FP.mirror,
+              uOsc:(FP.osc+xs*FP.oscRate)*RND.osc,uSeed:SEED,uRot:RND.rot,uBlob:RP.blob,uSpin:-cum('spin',t)/360*RP.spin,uDustTurb:RP.dustTurb,uInner:FP.inner,uMid:FP.mid,uK1:FP.k1,uK2:FP.k2,uN1:FP.n1,uN2:FP.n2,uWobC:FP.wobC,uWobAmt:FP.wobAmt,
+              uExp:FP.exp,uK:FP.k,uRs:0.012*FP.rmult*unitMin,uPAlpha:T.pAlpha,uBright:T.pBright,
+              uReveal:T.reveal,uDefocus:T.defocus,uGrow:T.grow,uSoft:T.soft,uTurb:T.turb,uDustFlow:cum('dustFlow',t),uWebFlow:cum('webFlow',t),uEps:dlt,uSizeK:T.psize,uWebB:T.webB });
+  if(T.pAlpha>0) gl.drawArrays(gl.POINTS,0,RP.count|0);
+  use(PR.st,{ uT:t,uAspect:asp,uResY:H,uStreaks:T.streaks,uSeed:SEED });
+  if(t>5.8 && t<10.5) gl.drawArraysInstanced(gl.TRIANGLES,0,6,140);
+  gl.disable(gl.BLEND);
+
+  // 2 · bloom
+  let src=RT.scene;
+  for(let i=0;i<MIPS;i++){ const dst=RT.mips[i]; bind(dst);
+    use(PR.down,{ uSrc:src.tex,uHp:[0.5/src.w,0.5/src.h],uThresh:RP.threshold,uFirst:i===0?1:0 });
+    gl.drawArrays(gl.TRIANGLES,0,3); src=dst; }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  for(let i=MIPS-2;i>=0;i--){ const s=RT.mips[i+1], dst=RT.mips[i]; bind(dst);
+    use(PR.up,{ uSrc:s.tex,uHp:[0.5/s.w,0.5/s.h] }); gl.drawArrays(gl.TRIANGLES,0,3); }
+  gl.disable(gl.BLEND);
+
+  // 3 · composite (look A grade + white-out)
+  bind(RT.comp);
+  use(PR.comp,{ uScene:RT.scene.tex,uBloom:RT.mips[0].tex,uBloomAmt:RP.bloom,uExposure:T.exposure*RP.exposure,
+                uGrain:T.grain*RP.grain,uWhite:T.white,uT:t,uAspect:asp,uRes:[W,H],
+                uBg:T.bg,uTint:T.bgTint,uBgWhite:T.bgWhite,uVg:T.vg,uAperture:T.aperture,uApR:T.apR,uHalo:T.halo,uHaloR:T.haloR,uHaloWarm:T.haloWarm,
+                uSeed:T.seed,uCore:T.core,uCoreR:T.coreR,uCoreP:T.coreP,uSparks:sparkBuf });
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // 4 · end flash (stateless, so a scrubbed frame is identical to a played one)
+  const out=RT.mosh; bind(out);
+  use(PR.mosh,{ uCur:RT.comp.tex,uSeed:SEED,uTears:RP.tears?1:0,uMosh:T.mosh*RP.mosh,uT:t,uBlock:RP.block*DPR*RP.renderScale,uRes:[W,H] });
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // 5 · present
+  bind(null);
+  use(PR.present,{ uSrc:out.tex,uRes:[W,H],uLook:UI.look==='A'?0:UI.look==='B'?1:2,uSplit:UI.split,uBlack:T.black,uWhiteOver:T.whiteOver,
+                   uPix:Math.max(1,DP.pix*DPR*RP.renderScale),uLevels:DP.levels,uStrength:DP.strength,uBayerN:DP.n,
+                   uDuo:DP.mode==='duo'?1:0,
+                   uAAmt:DA.on?DA.amount:0,uAPix:Math.max(1,DA.pix*DPR*RP.renderScale),uALevels:DA.levels,uAStrength:DA.strength,
+                   uAAlgo:Math.max(0,DA_ALGOS.findIndex(a=>a[0]===DA.algo)),uACell:Math.max(2,DA.cell),uAFrame:DA.animate?Math.floor(t*DA.fps)%256:0 });
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // hook screen
+  hookEl.style.opacity=T.hook.toFixed(3); hookEl.classList.toggle('live',T.hook>0.5);
+}
+// auto quality: if the first ~90 played frames are slow, drop resolution + particle count once
+function perfGuard(dt){
+  if(autoScaled||!clock.playing) return;
+  frameTimes.push(dt); if(frameTimes.length<90) return;
+  const m=frameTimes.slice().sort((a,b)=>a-b)[45]; frameTimes=[];
+  if(m>24){ autoScaled=true; RP.renderScale=0.75; RP.count=Math.round(RP.count*0.7); resize(); buildPanel(); }
+}
+
+/* ---- DOM: gate, hook, keys ------------------------------------------- */
+const hookEl=document.getElementById('hook'), gate=document.getElementById('gate');
+let seedLock=false;                       // ?seed=N pins the take
+function newTake(){ if(!seedLock) reseed(1+Math.floor(Math.random()*9998)); }
+function begin(){ gate.classList.add('gone'); newTake(); seek(0); play(); }
+function replay(){ newTake(); seek(0); play(); }
+document.getElementById('begin').onclick=begin;
+document.getElementById('replay').onclick=replay;
+function cycleLook(){ UI.look=UI.look==='A'?'B':UI.look==='B'?'S':'A'; buildPanel(); }
+function cycleRef(){ const m=['off','over','diff','pip']; setRef(m[(m.indexOf(UI.ref)+1)%m.length]); }
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT' && e.target.type!=='range') return;
+  if(e.target.blur) e.target.blur();
+  const k=e.key.toLowerCase();
+  if(k===' '){ e.preventDefault(); if(!gate.classList.contains('gone')) return begin(); clock.playing?pause():play(); }
+  else if(k==='d'||k==='`') toggleDbg();
+  else if(k==='l') cycleLook();
+  else if(k==='o') cycleRef();
+  else if(k==='r'){ if(!gate.classList.contains('gone')) return begin(); replay(); }
+  else if(k==='arrowright'||k==='arrowleft'){ pause(); seek(clock.t+(k==='arrowright'?1:-1)*(e.shiftKey?1:1/24)); }
+});
+
+/* ---- DEBUG PANEL ------------------------------------------------------ */
+const dbg=document.getElementById('dbg');
+document.getElementById('dbgtab').onclick=toggleDbg;
+function toggleDbg(){ dbg.classList.toggle('open'); }
+function setRef(m){
+  if(refMissing) m='off';
+  if(m!=='off' && !refv.getAttribute('src')){ refv.preload='auto'; refv.src=refv.dataset.src; }
+  UI.ref=m; refv.className=m==='off'?'':m;
+  refv.style.opacity=m==='over'?UI.refOpacity:'';
+  document.getElementById('reflabel').style.display=m==='pip'?'block':'none';
+  syncMedia(true); buildPanel();
+}
+function h4(t){ const e=document.createElement('h4'); e.textContent=t; dbg.appendChild(e); }
+function seg(opts,cur,on){ const d=document.createElement('div'); d.className='seg';
+  for(const [v,label] of opts){ const b=document.createElement('button'); b.className='sb'+(v===cur?' on':''); b.textContent=label;
+    b.onclick=()=>{ b.blur(); on(v); }; d.appendChild(b); } dbg.appendChild(d); return d; }
+function slider(label,obj,key,min,max,step,after){
+  const r=document.createElement('div'); r.className='row';
+  const l=document.createElement('label'); l.textContent=label; l.title=label;
+  const i=document.createElement('input'); i.type='range'; i.min=min; i.max=max; i.step=step; i.value=obj[key];
+  const v=document.createElement('span'); v.className='val';
+  const fmt=x=>Math.abs(x)>=100?(+x).toFixed(0):(+x).toPrecision(3);
+  v.textContent=fmt(obj[key]);
+  i.oninput=()=>{ obj[key]=parseFloat(i.value); v.textContent=fmt(obj[key]); after&&after(); };
+  i.onchange=()=>i.blur();
+  r.append(l,i,v); dbg.appendChild(r); return i;
+}
+let timeEl,beatEl,scrubEl,statsEl,playBtn,scrubbing=false;
+addEventListener('pointerup',()=>{ scrubbing=false; });
+function buildPanel(){
+  const open=dbg.classList.contains('open'), sc=dbg.scrollTop; dbg.innerHTML='';
+  h4('TRANSPORT');
+  timeEl=document.createElement('div'); timeEl.id='time'; dbg.appendChild(timeEl);
+  beatEl=document.createElement('div'); beatEl.id='beat'; dbg.appendChild(beatEl);
+  const w=document.createElement('div'); w.id='scrubwrap';
+  scrubEl=document.createElement('input'); scrubEl.type='range'; scrubEl.id='scrub'; scrubEl.min=0; scrubEl.max=END_T; scrubEl.step=0.001;
+  scrubEl.oninput=()=>{ pause(); seek(parseFloat(scrubEl.value)); };
+  scrubEl.onpointerdown=()=>{ scrubbing=true; }; scrubEl.onchange=()=>{ scrubbing=false; scrubEl.blur(); };
+  w.appendChild(scrubEl);
+  for(const [bt,name] of BEATS){ const tk=document.createElement('div'); tk.className='tick'; tk.style.left=(bt/END_T*100)+'%';
+    tk.title=bt+'s '+name; w.appendChild(tk); }
+  dbg.appendChild(w); dbg.appendChild(document.createElement('br'));
+  const tr=seg([['play',clock.playing?'PAUSE':'PLAY'],['replay','REPLAY'],['b','−1F'],['f','+1F']],null,v=>{
+    if(v==='play') clock.playing?pause():play(); else if(v==='replay') replay();
+    else { pause(); seek(clock.t+(v==='f'?1:-1)/24); } });
+  playBtn=tr.firstChild;
+  seg([[0.25,'×0.25'],[0.5,'×0.5'],[1,'×1']],clock.speed,v=>{ clock.speed=v; syncMedia(true); buildPanel(); });
+  seg(BEATS.map(([bt,n])=>[bt,n.toUpperCase()]),null,v=>{ pause(); seek(v); });
+
+  h4('LOOK');
+  seg([['A','A · VIDEO'],['B','B · KEEPER DITHER'],['S','SPLIT']],UI.look,v=>{ UI.look=v; buildPanel(); });
+  if(UI.look==='S') slider('split',UI,'split',0,1,0.01);
+
+  h4('REFERENCE EDIT');
+  if(refMissing){ const d=document.createElement('div'); d.className='row'; d.style.opacity='0.6';
+    d.textContent='not available here (assets/reference.mp4 is local only)'; dbg.appendChild(d); }
+  else seg([['off','OFF'],['over','OVERLAY'],['diff','DIFFERENCE'],['pip','PIP']],UI.ref,setRef);
+  if(UI.ref==='over') slider('opacity',UI,'refOpacity',0,1,0.01,()=>refv.style.opacity=UI.refOpacity);
+
+  h4('FORM CONSTANT  (applyFormula)');
+  slider('arms',FP,'arms',2,21,1); slider('arm sweep δ',FP,'delta0',-0.003,0.003,0.00001);
+  slider('wobble (lobes)',FP,'wobAmt',0,1,0.01); slider('wobble periods',FP,'osc',0,0.5,0.005);
+  slider('mirror share',FP,'mirror',0,1,0.01);
+  slider('inner ring size',FP,'inner',0,0.6,0.01); slider('inner ring points',FP,'n1',50,1200,10);
+  slider('middle ring size',FP,'mid',0,0.6,0.01); slider('middle ring points',FP,'n2',200,2400,10); slider('radius',FP,'rmult',0.1,40,0.1);
+  slider('exp',FP,'exp',1,2,0.01); slider('k',FP,'k',100,4000,10);
+  slider('start s',FP,'start',2,6,0.05);
+
+  h4('FIELD / POST');
+  slider('particles',RP,'count',1000,30000,100); slider('point size',RP,'size',0.5,5,0.05); slider('early blob size',RP,'blob',0,12,0.1);
+  slider('rotation speed ×',RP,'spin',-4,4,0.05); slider('dust turbulence',RP,'dustTurb',0,1.5,0.01);
+  slider('bloom',RP,'bloom',0,3,0.01); slider('bloom threshold',RP,'threshold',0,2,0.01);
+  slider('grain',RP,'grain',0,3,0.01); slider('exposure',RP,'exposure',0.2,3,0.01);
+  slider('end flash shafts',RP,'mosh',0,2,0.01);
+  seg([[0,'FLASH BLOCKS OFF'],[1,'ON']],RP.tears?1:0,v=>{ RP.tears=!!v; buildPanel(); });
+  if(RP.tears) slider('block px',RP,'block',4,48,1);
+  slider('render scale',RP,'renderScale',0.25,1,0.05,resize);
+
+  h4('GLOBAL DITHER  (look A)');
+  seg([[1,'ON'],[0,'OFF']],DA.on?1:0,v=>{ DA.on=!!v; buildPanel(); });
+  seg(DA_ALGOS,DA.algo,v=>{ DA.algo=v; buildPanel(); });
+  slider('amount',DA,'amount',0,1,0.01); slider('levels',DA,'levels',2,32,1);
+  slider('strength',DA,'strength',0,2,0.01); slider('pixel',DA,'pix',1,8,1);
+  if(['halftone','lines','cross'].includes(DA.algo)) slider('cell',DA,'cell',2,16,1);
+  seg([[1,'ANIMATED'],[0,'STATIC']],DA.animate?1:0,v=>{ DA.animate=!!v; buildPanel(); });
+  if(DA.animate) slider('rate fps',DA,'fps',1,60,1);
+
+  h4('KEEPER DITHER  (look B)');
+  seg([[4,'BAYER 4'],[8,'BAYER 8']],DP.n,v=>{ DP.n=v; buildPanel(); });
+  seg([['duo','DUOTONE'],['mono','IVORY']],DP.mode,v=>{ DP.mode=v; buildPanel(); });
+  slider('levels',DP,'levels',2,8,1); slider('strength',DP,'strength',0,2,0.01); slider('pixel',DP,'pix',1,8,1);
+
+  h4('EXPORT');
+  seg([['copy','COPY PARAMS JSON']],null,()=>{ navigator.clipboard&&navigator.clipboard.writeText(JSON.stringify({FP,RP,DP,DA},null,1)).catch(()=>{}); });
+  statsEl=document.createElement('div'); statsEl.id='stats'; dbg.appendChild(statsEl); updStats();
+  if(open) dbg.classList.add('open'); dbg.scrollTop=sc;
+}
+function updTransport(){ if(playBtn) playBtn.textContent=clock.playing?'PAUSE':'PLAY'; }
+function updStats(){ if(!statsEl) return;
+  statsEl.innerHTML=`render ${W}×${H} · ${hdrOK?'HDR':'LDR'} · ${RP.count|0} pts<br>`+
+    `audio: ${audioOK?(audio.currentSrc.split('/').pop()||'loaded'):'none (clock-driven) — drop a mix at assets/clone_bootup_audio.m4a'}<br>`+
+    (autoScaled?'auto-scaled for performance<br>':'')+`<span id="fps"></span>`; }
+let hudN=0;
+function updHUD(){
+  if(!dbg.classList.contains('open')||(hudN++%3)) return;
+  timeEl.textContent=clock.t.toFixed(3)+' s';
+  let b=''; for(const [bt,n] of BEATS) if(clock.t>=bt) b=n; beatEl.textContent=b.toUpperCase();
+  if(!scrubbing) scrubEl.value=clock.t;
+  const f=document.getElementById('fps'); if(f) f.textContent=fps.toFixed(0)+' fps';
+}
+
+/* ---- BOOT ------------------------------------------------------------- */
+resize(); buildPanel();
+const qs=new URLSearchParams(location.search);
+if(qs.has('look')){ const l=qs.get('look').toUpperCase(); UI.look=l==='SPLIT'?'S':(l==='B'?'B':'A'); buildPanel(); }
+if(qs.has('debug')) dbg.classList.add('open');
+if(qs.has('seed')){ seedLock=true; reseed(parseInt(qs.get('seed'))||0); }
+if(qs.has('t')||qs.has('play')) gate.style.transition='none';   // deep links skip the gate fade
+if(qs.has('t')){ gate.classList.add('gone'); seek(parseFloat(qs.get('t'))||0); }
+else if(qs.has('play')){ gate.classList.add('gone'); play(); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
