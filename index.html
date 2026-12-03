@@ -216,7 +216,10 @@ const SURGES = [3.2, 4.3, 5.25, 6.45, 7.3, 7.9, 8.5, 9.0], SWELL = 0;
 // Each run is seeded so it plays slightly differently: which points are where, the web's orientation and
 // tightness, the swell timing, the opening sparks, the dust and the flash's shafts. The beats, brightness
 // curves and timing never change. Seed 0 is the canonical take (used by the parity harness and ?seed=0).
-let SEED=0; const RND={ rot:0, osc:1, delta:1, sur:SURGES.map(()=>0), spk:[0,0,0,0,0,0,0,0] };
+const TAKE={ arms:6, mirror:0, seed:-1 };   // what this take resolved to, for the debug readout
+let SEED=0; const RND={ rot:0, osc:1, delta:1, sur:SURGES.map(()=>0), spk:[0,0,0,0,0,0,0,0],
+  // shape of the form constant, as raw draws in -1..1 (0 on the canonical take); RP.vary scales them live
+  inner:0, mid:0, k1:0, k2:0, n1:0, n2:0, mirror:0, arms:0 };
 function surge(t){
   let p=0; for(let i=0;i<SURGES.length;i++){ const d=(t-SURGES[i]-RND.sur[i])/0.3; p+=Math.exp(-d*d); }
   return 1+SWELL*(p-0.5)*(1-0.7*clamp((t-6.5)/2.5,0,1));
@@ -237,6 +240,7 @@ function reseed(v){
   const on=SEED!==0;
   RND.rot=on?r():0; RND.osc=on?0.9+0.2*r():1; RND.delta=on?0.8+0.4*r():1;
   RND.sur=SURGES.map(()=>on?(r()-0.5)*0.3:0); RND.spk=RND.spk.map(()=>on?(r()-0.5)*0.08:0);
+  for(const k of ['inner','mid','k1','k2','n1','n2','mirror','arms']) RND[k]=on?r()*2-1:0;   // drawn last: older takes keep their look
   for(const k in CUM) delete CUM[k];
 }
 const CUM = {};
@@ -260,7 +264,7 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 //              middle ring, the rest the outer ring; k1, k2 and k set how quickly each stage saturates
 const FP = { exp:1.0, k:250, wobC:0.1, wobAmt:0.07, rmult:24.0, arms:6, delta0:0.0003, mirror:0.35, inner:0.30, mid:0.32, k1:50, k2:120, n1:300, n2:900,
              timeScale:0.0000095, osc:0.10, oscRate:0.002, NF:2600, start:3.3 };
-const RP = { count:9000, size:2.0, blob:3.2, spin:1.0, dustTurb:0.5, tears:false, bloom:0.35, threshold:0.9, grain:1.0, exposure:1.0,
+const RP = { count:9000, size:2.0, blob:3.2, spin:1.0, dustTurb:0.5, vary:1.0, tears:false, bloom:0.35, threshold:0.9, grain:1.0, exposure:1.0,
              mosh:1.0, block:8, renderScale:1.0 };
 const DP = { n:4, levels:2, strength:0.7, pix:1, mode:'duo' };
 // Look A's own dither: a subtle colour-preserving ordered dither laid over the whole picture.
@@ -695,7 +699,18 @@ function render(t){
 
   // ---- arm wind: δ turns per point, tightening very slowly once the pattern is in (eased from rest)
   const x0=Math.max(0,t-FP.start), xs=x0*x0/(x0+1.5);
-  const dlt=FP.delta0*RND.delta+xs*FP.timeScale;
+  // per-take shape: ring proportions, weave and arm count, all scaled by RP.vary (0 = every take alike)
+  const V=RP.vary, cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+  let sInner=FP.inner*(1+0.15*V*RND.inner), sMid=FP.mid*(1+0.15*V*RND.mid);
+  const varied=V>0&&SEED!==0;      // the limits below only rein in a varied take: the panel's own values pass through untouched
+  const sSum=sInner+sMid; if(varied&&sSum>0.82){ sInner*=0.82/sSum; sMid*=0.82/sSum; }
+  sInner=Math.max(0,sInner); sMid=Math.max(0,sMid);
+  const sK1=FP.k1*Math.exp(0.2*V*RND.k1), sK2=FP.k2*Math.exp(0.2*V*RND.k2);
+  const sN1=FP.n1*cl(1+0.12*V*RND.n1,0.5,1.5), sN2=FP.n2*cl(1+0.12*V*RND.n2,0.6,1.4);
+  const sMirror=varied?cl(FP.mirror+0.15*V*RND.mirror,0,0.7):FP.mirror;
+  const sArms=varied?Math.max(3,(FP.arms|0)+cl(Math.round(1.2*V*RND.arms),-3,3)):FP.arms|0;
+  if(TAKE.arms!==sArms||TAKE.seed!==SEED||Math.abs(TAKE.mirror-sMirror)>0.005){ TAKE.arms=sArms; TAKE.mirror=sMirror; TAKE.seed=SEED; if(typeof updStats==='function') updStats(); }
+  const dlt=FP.delta0*Math.max(0.2,1+(RND.delta-1)*V)+xs*FP.timeScale;
 
   for(let i=0;i<4;i++){ const s=SPARKS[i], f=(t-s.t0)/(s.t1-s.t0);
     sparkBuf.set([s.x+(i?RND.spk[i*2]:0),s.y+(i?RND.spk[i*2+1]:0),(f>0&&f<1)?s.i*Math.pow(Math.sin(Math.PI*f),0.7)*2.2:0,SPARK_R],i*4); }
@@ -703,8 +718,8 @@ function render(t){
   // 1 · scene (HDR): particles and streaks only — the glow field is analytic, in the composite
   bind(RT.scene); gl.disable(gl.BLEND); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
-  use(PR.pt,{ uT:t,uAspect:asp,uResY:H,uSize:RP.size,uCount:RP.count|0,uNF:FP.NF,uArms:FP.arms|0,uDelta:dlt,uMirror:FP.mirror,
-              uOsc:(FP.osc+xs*FP.oscRate)*RND.osc,uSeed:SEED,uRot:RND.rot,uBlob:RP.blob,uSpin:-cum('spin',t)/360*RP.spin,uDustTurb:RP.dustTurb,uInner:FP.inner,uMid:FP.mid,uK1:FP.k1,uK2:FP.k2,uN1:FP.n1,uN2:FP.n2,uWobC:FP.wobC,uWobAmt:FP.wobAmt,
+  use(PR.pt,{ uT:t,uAspect:asp,uResY:H,uSize:RP.size,uCount:RP.count|0,uNF:FP.NF,uArms:sArms,uDelta:dlt,uMirror:sMirror,
+              uOsc:(FP.osc+xs*FP.oscRate)*RND.osc,uSeed:SEED,uRot:RND.rot,uBlob:RP.blob,uSpin:-cum('spin',t)/360*RP.spin,uDustTurb:RP.dustTurb,uInner:sInner,uMid:sMid,uK1:sK1,uK2:sK2,uN1:sN1,uN2:sN2,uWobC:FP.wobC,uWobAmt:FP.wobAmt,
               uExp:FP.exp,uK:FP.k,uRs:0.012*FP.rmult*unitMin,uPAlpha:T.pAlpha,uBright:T.pBright,
               uReveal:T.reveal,uDefocus:T.defocus,uGrow:T.grow,uSoft:T.soft,uTurb:T.turb,uDustFlow:cum('dustFlow',t),uWebFlow:cum('webFlow',t),uEps:dlt,uSizeK:T.psize,uWebB:T.webB });
   if(T.pAlpha>0) gl.drawArrays(gl.POINTS,0,RP.count|0);
@@ -757,7 +772,7 @@ function perfGuard(dt){
 
 /* ---- DOM: gate, hook, keys ------------------------------------------- */
 const hookEl=document.getElementById('hook'), gate=document.getElementById('gate');
-let seedLock=false;                       // ?seed=N pins the take
+let seedLock=false;                       // true holds the take: set by ?seed=N or by unticking the box in the debug panel
 function newTake(){ if(!seedLock) reseed(1+Math.floor(Math.random()*9998)); }
 function begin(){ gate.classList.add('gone'); newTake(); seek(0); play(); }
 function replay(){ newTake(); seek(0); play(); }
@@ -804,6 +819,13 @@ function slider(label,obj,key,min,max,step,after){
   i.onchange=()=>i.blur();
   r.append(l,i,v); dbg.appendChild(r); return i;
 }
+function tick(label,cur,on){
+  const r=document.createElement('div'); r.className='row';
+  const l=document.createElement('label'); l.style.cssText='display:flex;align-items:center;gap:8px;cursor:pointer';
+  const i=document.createElement('input'); i.type='checkbox'; i.checked=cur; i.style.accentColor='var(--keeper)';
+  i.onchange=()=>{ i.blur(); on(i.checked); };
+  l.append(i,document.createTextNode(label)); r.appendChild(l); dbg.appendChild(r); return i;
+}
 let timeEl,beatEl,scrubEl,statsEl,playBtn,scrubbing=false;
 addEventListener('pointerup',()=>{ scrubbing=false; });
 function buildPanel(){
@@ -847,7 +869,8 @@ function buildPanel(){
 
   h4('FIELD / POST');
   slider('particles',RP,'count',1000,30000,100); slider('point size',RP,'size',0.5,5,0.05); slider('early blob size',RP,'blob',0,12,0.1);
-  slider('rotation speed ×',RP,'spin',-4,4,0.05); slider('dust turbulence',RP,'dustTurb',0,1.5,0.01);
+  tick('randomise seed every replay',!seedLock,v=>{ seedLock=!v; });
+  slider('take variance ×',RP,'vary',0,3,0.05); slider('rotation speed ×',RP,'spin',-4,4,0.05); slider('dust turbulence',RP,'dustTurb',0,1.5,0.01);
   slider('bloom',RP,'bloom',0,3,0.01); slider('bloom threshold',RP,'threshold',0,2,0.01);
   slider('grain',RP,'grain',0,3,0.01); slider('exposure',RP,'exposure',0.2,3,0.01);
   slider('end flash shafts',RP,'mosh',0,2,0.01);
@@ -878,6 +901,7 @@ function updTransport(){ if(playBtn) playBtn.textContent=clock.playing?'PAUSE':'
 function updStats(){ if(!statsEl) return;
   statsEl.innerHTML=`render ${W}×${H} · ${hdrOK?'HDR':'LDR'} · ${RP.count|0} pts<br>`+
     `audio: ${audioOK?(audio.currentSrc.split('/').pop()||'loaded'):'none (clock-driven) — drop a mix at assets/clone_bootup_audio.m4a'}<br>`+
+    `take: seed ${SEED} · ${TAKE.arms} arms · ${Math.round(TAKE.mirror*100)}% counter-wound<br>`+
     (autoScaled?'auto-scaled for performance<br>':'')+`<span id="fps"></span>`; }
 let hudN=0;
 function updHUD(){
@@ -889,11 +913,11 @@ function updHUD(){
 }
 
 /* ---- BOOT ------------------------------------------------------------- */
-resize(); buildPanel();
 const qs=new URLSearchParams(location.search);
+if(qs.has('seed')){ seedLock=true; reseed(parseInt(qs.get('seed'))||0); }   // before the panel is built, so its tickbox starts right
+resize(); buildPanel();
 if(qs.has('look')){ const l=qs.get('look').toUpperCase(); UI.look=l==='SPLIT'?'S':(l==='B'?'B':'A'); buildPanel(); }
 if(qs.has('debug')) dbg.classList.add('open');
-if(qs.has('seed')){ seedLock=true; reseed(parseInt(qs.get('seed'))||0); }
 if(qs.has('t')||qs.has('play')) gate.style.transition='none';   // deep links skip the gate fade
 if(qs.has('t')){ gate.classList.add('gone'); seek(parseFloat(qs.get('t'))||0); }
 else if(qs.has('play')){ gate.classList.add('gone'); play(); }

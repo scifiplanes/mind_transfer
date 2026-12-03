@@ -24,7 +24,7 @@ The site is static: `index.html` plus `assets/`. On Vercel, import the repo with
 
 URL params: `?t=5.2` (open paused at a time), `?play`, `?debug`, `?look=b|split`.
 
-Every play and replay is a slightly different take: the points, the web's orientation and tightness, the swell timing, the sparks and the flash's shafts vary; beats, brightness and timing do not. `?seed=N` pins a take, and `?seed=0` is the canonical one the parity harness measures.
+Every play and replay is a slightly different take: the points, the web's orientation and tightness, its ring proportions, weave (share of counter-wound points) and arm count (5 to 7), the sparks and the flash's shafts vary; beats, brightness and timing do not. `take variance ×` in the debug panel scales the shape differences (0 = every take alike, 1 = default, up to 3). `?seed=N` pins a take (as does unticking `randomise seed every replay` in the debug panel, which holds the current one), and `?seed=0` is the canonical one the parity harness measures.
 
 ## Where to tune
 - **Timing**: the `TRACKS` table at the top of the script in `index.html`. Every beat is a keyframe list, and all visuals are a pure function of t.

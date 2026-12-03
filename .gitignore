@@ -6,3 +6,4 @@ __pycache__/
 dev/index.*.html
 # the After Effects edit: used only by the local debug overlay and parity harness, kept out of the public repo
 assets/reference.mp4
+dev/sheets/
